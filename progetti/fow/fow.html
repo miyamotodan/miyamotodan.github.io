@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+    <title>Nebbia di Guerra — Lavagna GDR</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+    <style>
+        :root{
+            --void:#0a0a0c;
+            --iron:#1b1815;
+            --iron-2:#241f1a;
+            --iron-3:#332c24;
+            --iron-border:#453b2e;
+            --ember:#ff8c42;
+            --ember-soft:rgba(255,140,66,.35);
+            --ember-dim:#a85f2c;
+            --parchment:#ecdfc4;
+            --parchment-dim:#9c9184;
+            --font-display:'Cinzel', Georgia, serif;
+            --font-ui:'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
+            --font-mono:'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+        }
+        *{ box-sizing:border-box; }
+        html,body{
+            margin:0; padding:0; height:100%; overflow:hidden;
+            background:var(--void); font-family:var(--font-ui);
+            touch-action:none; -webkit-user-select:none; user-select:none;
+        }
+
+        #viewport{
+            position:fixed; inset:0;
+            touch-action:none;
+            cursor:none;
+        }
+
+        /* --- stato vuoto (nessuna mappa) --- */
+        #empty-state{
+            position:fixed; inset:0; z-index:10;
+            display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;
+            color:var(--parchment-dim); text-align:center; padding:24px;
+            cursor:pointer; pointer-events:auto;
+            transition:opacity .3s ease;
+        }
+        #empty-state svg{ width:52px; height:52px; stroke:var(--parchment-dim); opacity:.55; }
+        #empty-state .eyebrow{ font-family:var(--font-display); letter-spacing:.16em; font-size:12px; text-transform:uppercase; color:var(--ember-dim); }
+        #empty-state h1{ margin:2px 0 0; font-size:19px; font-weight:600; color:var(--parchment); }
+        #empty-state p{ margin:0; font-size:13px; max-width:280px; line-height:1.5; }
+        #empty-state.hidden{ opacity:0; pointer-events:none; }
+
+        /* --- alone del pennello (torcia) --- */
+        #brush-cursor{
+            position:fixed; top:0; left:0; width:40px; height:40px; border-radius:50%;
+            pointer-events:none; transform:translate(-50%,-50%); opacity:0; z-index:15;
+            background:radial-gradient(circle, var(--ember-soft) 0%, rgba(255,140,66,.14) 45%, rgba(255,140,66,0) 72%);
+            border:1px solid rgba(255,180,110,.5);
+            box-shadow:0 0 22px 4px rgba(255,140,66,.25);
+            transition:opacity .15s ease, width .06s ease, height .06s ease, background .15s ease, box-shadow .15s ease;
+        }
+        #brush-cursor.visible{ opacity:1; }
+        #brush-cursor.drawing{
+            background:radial-gradient(circle, rgba(255,170,90,.55) 0%, rgba(255,140,66,.28) 50%, rgba(255,140,66,0) 75%);
+            box-shadow:0 0 34px 8px rgba(255,140,66,.4);
+            border-color:rgba(255,200,140,.8);
+        }
+
+        /* --- segnalini --- */
+        #tokens-layer{ position:fixed; inset:0; z-index:13; pointer-events:none; }
+        .token{
+            position:absolute; top:0; left:0; z-index:13;
+            min-width:38px; height:38px; max-width:120px; padding:0 8px; border-radius:19px;
+            display:flex; align-items:center; justify-content:center;
+            overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+            font-family:var(--font-ui); font-weight:700; font-size:13px; color:#0e0e10;
+            border:2px solid rgba(255,255,255,.75);
+            box-shadow:0 4px 14px rgba(0,0,0,.55);
+            pointer-events:auto; touch-action:none; cursor:grab;
+            user-select:none; -webkit-user-select:none;
+            transition:box-shadow .15s ease, transform .1s ease;
+        }
+        .token.player{ background:radial-gradient(circle at 35% 30%, #8fe3ff, #1f9fd6 65%); }
+        .token.monster{ background:radial-gradient(circle at 35% 30%, #ff9d8a, #d43a2f 65%); }
+        .token.item{
+            background:radial-gradient(circle at 35% 30%, #ffe9a8, #c98a1c 65%);
+            border-radius:9px; border-style:dashed; border-width:2px;
+        }
+        .token.item.editing{ border-radius:8px; }
+        .token.dragging{ cursor:grabbing; box-shadow:0 0 0 3px rgba(255,255,255,.5), 0 8px 20px rgba(0,0,0,.6); z-index:14; }
+        .token.editing{ max-width:220px; border-radius:12px; overflow:visible; cursor:text; }
+        .token input{
+            width:10ch; background:transparent; border:none; outline:none;
+            font:inherit; color:inherit; text-align:center; padding:0;
+        }
+
+        /* --- marchio --- */
+        #brand{
+            position:fixed; top:16px; left:18px; z-index:12;
+            display:flex; align-items:center; gap:8px; color:var(--parchment-dim);
+            pointer-events:none; transition:opacity .4s ease;
+        }
+        #brand svg{ width:17px; height:17px; fill:var(--ember-dim); }
+        #brand span{ font-family:var(--font-display); font-size:13px; letter-spacing:.16em; text-transform:uppercase; }
+        #brand.dimmed{ opacity:.25; }
+
+        /* --- toast di stato --- */
+        #toast{
+            position:fixed; top:16px; left:50%; z-index:30;
+            padding:9px 18px; border-radius:12px;
+            background:linear-gradient(180deg, var(--iron-2), var(--iron)); border:1px solid var(--iron-border);
+            color:var(--parchment-dim); font-size:12.5px; letter-spacing:.02em;
+            box-shadow:0 10px 26px rgba(0,0,0,.5);
+            opacity:0; pointer-events:none;
+            transform:translateX(-50%) translateY(-10px);
+            transition:opacity .3s ease, transform .3s ease;
+        }
+        #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+        #toast b{ color:var(--ember); font-weight:600; }
+
+        /* --- dock --- */
+        #dock{
+            position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom));
+            transform:translateX(-50%);
+            display:flex; align-items:center; gap:4px; padding:8px; border-radius:22px; z-index:20;
+            background:linear-gradient(180deg, var(--iron-2), var(--iron));
+            border:1px solid var(--iron-border);
+            box-shadow:0 14px 34px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
+            max-width:calc(100vw - 20px); overflow-x:auto; scrollbar-width:none; touch-action:pan-x;
+            transition:opacity .45s ease;
+        }
+        #dock::-webkit-scrollbar{ display:none; }
+        #dock.dimmed{ opacity:.32; }
+        #dock:hover, #dock:focus-within{ opacity:1 !important; }
+
+        .divider{ width:1px; align-self:stretch; margin:6px 2px; background:var(--iron-border); flex:none; }
+
+        #dock button, #dock label.btn{
+            flex:none; display:flex; align-items:center; justify-content:center;
+            width:52px; height:52px; border-radius:14px; border:1px solid var(--iron-border);
+            background:var(--iron-2); color:var(--parchment); cursor:pointer;
+            transition:background .15s ease, border-color .15s ease, transform .08s ease, box-shadow .15s ease, opacity .15s ease;
+        }
+        #dock button svg, #dock label.btn svg{ width:22px; height:22px; }
+        #dock button:hover, #dock label.btn:hover{ background:var(--iron-3); border-color:var(--ember-dim); }
+        #dock button:active, #dock label.btn:active{ transform:scale(.92); }
+        #dock button.active{ border-color:var(--ember); box-shadow:0 0 0 1px var(--ember), 0 0 16px var(--ember-soft); }
+        #dock button.disabled, #dock label.btn.disabled{ opacity:.32; pointer-events:none; }
+        #dock input[type=file]{ display:none; }
+
+        #mode-toggle .ic-cover{ display:none; }
+        #mode-toggle.cover-mode .ic-reveal{ display:none; }
+        #mode-toggle.cover-mode .ic-cover{ display:block; }
+
+        .brush-group{ display:flex; flex-direction:column; align-items:center; gap:2px; padding:0 10px; min-width:150px; }
+        .brush-group .row{ display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; }
+        .brush-group label{ font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--parchment-dim); }
+        #brush-size-val{ font-family:var(--font-mono); font-size:12px; color:var(--ember); min-width:38px; text-align:right; }
+
+        input[type=range]{ -webkit-appearance:none; appearance:none; width:100%; height:26px; background:transparent; }
+        input[type=range]::-webkit-slider-runnable-track{ height:4px; border-radius:2px; background:var(--iron-3); }
+        input[type=range]::-webkit-slider-thumb{
+            -webkit-appearance:none; width:20px; height:20px; border-radius:50%; margin-top:-8px;
+            background:radial-gradient(circle at 35% 30%, #ffd8ac, var(--ember) 60%);
+            border:1px solid var(--ember-dim); box-shadow:0 0 10px var(--ember-soft); cursor:pointer;
+        }
+        input[type=range]::-moz-range-track{ height:4px; border-radius:2px; background:var(--iron-3); }
+        input[type=range]::-moz-range-thumb{
+            width:20px; height:20px; border:1px solid var(--ember-dim); border-radius:50%;
+            background:radial-gradient(circle at 35% 30%, #ffd8ac, var(--ember) 60%);
+            box-shadow:0 0 10px var(--ember-soft); cursor:pointer;
+        }
+
+        /* --- pannello aiuto --- */
+        #info-toggle{ font-family:var(--font-display); font-weight:700; font-size:16px; }
+        #info-panel{
+            position:fixed; right:18px; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:25;
+            width:270px; max-width:calc(100vw - 36px); padding:16px 18px; border-radius:16px;
+            background:linear-gradient(180deg, var(--iron-2), var(--iron)); border:1px solid var(--iron-border);
+            box-shadow:0 20px 40px rgba(0,0,0,.6); color:var(--parchment);
+            transform:translateY(8px); opacity:0; pointer-events:none;
+            transition:opacity .2s ease, transform .2s ease;
+        }
+        #info-panel.open{ opacity:1; transform:translateY(0); pointer-events:auto; }
+        #info-panel h2{ margin:0 0 10px; font-family:var(--font-display); font-size:13px; letter-spacing:.1em; text-transform:uppercase; color:var(--ember); }
+        #info-panel ul{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:9px; }
+        #info-panel li{ font-size:12.5px; line-height:1.4; color:var(--parchment-dim); }
+        #info-panel b{ color:var(--parchment); font-weight:600; }
+
+        /* --- pannello livelli --- */
+        #levels-panel{
+            position:fixed; left:18px; bottom:calc(84px + env(safe-area-inset-bottom)); z-index:25;
+            width:230px; max-width:calc(100vw - 36px); max-height:50vh; overflow-y:auto;
+            padding:16px 16px; border-radius:16px;
+            background:linear-gradient(180deg, var(--iron-2), var(--iron)); border:1px solid var(--iron-border);
+            box-shadow:0 20px 40px rgba(0,0,0,.6); color:var(--parchment);
+            transform:translateY(8px); opacity:0; pointer-events:none;
+            transition:opacity .2s ease, transform .2s ease;
+        }
+        #levels-panel.open{ opacity:1; transform:translateY(0); pointer-events:auto; }
+        #levels-panel h2{ margin:0 0 10px; font-family:var(--font-display); font-size:13px; letter-spacing:.1em; text-transform:uppercase; color:var(--ember); }
+        #levels-list{ margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:6px; }
+        #levels-list li.empty{ font-size:12.5px; color:var(--parchment-dim); }
+        .level-item{
+            display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px;
+            background:var(--iron-3); border:1px solid var(--iron-border); cursor:pointer;
+        }
+        .level-item:hover{ border-color:var(--ember-dim); }
+        .level-item.active{ border-color:var(--ember); box-shadow:0 0 0 1px var(--ember); cursor:default; }
+        .level-name{ flex:1; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .level-remove{
+            flex:none; width:22px; height:22px; border-radius:6px; border:1px solid var(--iron-border);
+            background:transparent; color:var(--parchment-dim); cursor:pointer; font-size:14px; line-height:1;
+            display:flex; align-items:center; justify-content:center;
+        }
+        .level-remove:hover{ color:var(--parchment); border-color:var(--ember-dim); }
+
+        @media (max-width:560px){
+            .brush-group{ min-width:112px; padding:0 6px; }
+            #dock button, #dock label.btn{ width:46px; height:46px; }
+            #dock button svg, #dock label.btn svg{ width:20px; height:20px; }
+            #brand span{ display:none; }
+        }
+    </style>
+</head>
+<body>
+
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+<defs>
+<symbol id="ic-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+<symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><polyline points="20 4 20 10 14 10"/></symbol>
+<symbol id="ic-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></symbol>
+<symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M4 20h16"/></symbol>
+<symbol id="ic-upload" viewBox="0 0 24 24"><path d="M12 21V9"/><polyline points="7 13 12 8 17 13"/><path d="M4 20h16"/></symbol>
+<symbol id="ic-flame" viewBox="0 0 24 24"><path d="M12 2c1.2 3-2.6 4.4-2.6 8.2a2.6 2.6 0 0 0 5.2 0c0-1-.7-1.8-.7-2.7 1.8 1 2.8 2.8 2.8 4.7A4.7 4.7 0 0 1 7 12.2C7 8 10 5.6 12 2z"/></symbol>
+<symbol id="ic-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-7.97 5 5 0 0 1 9.5-1.53A4.5 4.5 0 0 1 17.5 18H7z"/></symbol>
+<symbol id="ic-line" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><line x1="6.6" y1="17.4" x2="17.4" y2="6.6"/></symbol>
+<symbol id="ic-undo" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-6a4 4 0 0 0-4-4H4"/></symbol>
+<symbol id="ic-redo" viewBox="0 0 24 24"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-6a4 4 0 0 1 4-4h12"/></symbol>
+<symbol id="ic-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-4 3.1-6.4 7-6.4s7 2.4 7 6.4"/></symbol>
+<symbol id="ic-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></symbol>
+<symbol id="ic-monster" viewBox="0 0 24 24"><path d="M12 3.2c-3.5 0-6.2 2.6-6.2 6 0 1.9.9 3.3.9 4.8 0 1-.7 1.6-.7 1.6h12s-.7-.6-.7-1.6c0-1.5.9-2.9.9-4.8 0-3.4-2.7-6-6.2-6z"/><circle cx="9.4" cy="9.4" r="1" fill="currentColor" stroke="none"/><circle cx="14.6" cy="9.4" r="1" fill="currentColor" stroke="none"/></symbol>
+<symbol id="ic-item" viewBox="0 0 24 24"><path d="M6.5 3h11L21 9l-9 12L3 9z"/><path d="M3 9h18"/><path d="M9 3l3 6-1 12"/><path d="M15 3l-3 6 1 12"/></symbol>
+</defs>
+</svg>
+
+<canvas id="viewport"></canvas>
+<div id="brush-cursor"></div>
+<div id="tokens-layer"></div>
+
+<div id="empty-state">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-folder"/></svg>
+    <div class="eyebrow">Nebbia di Guerra</div>
+    <h1>Nessuna mappa caricata</h1>
+    <p>Tocca qui, o "Carica Mappa" qui sotto, per iniziare a esplorare il dungeon.</p>
+</div>
+
+<div id="brand">
+    <svg viewBox="0 0 24 24"><use href="#ic-flame"/></svg>
+    <span>Nebbia</span>
+</div>
+
+<div id="toast"></div>
+
+<div id="dock">
+    <label class="btn" for="map-loader" title="Carica Mappa">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-folder"/></svg>
+    </label>
+    <input type="file" id="map-loader" accept="image/*">
+
+    <button id="levels-toggle" title="Livelli caricati">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-layers"/></svg>
+    </button>
+
+    <div class="divider"></div>
+
+    <button id="reset-fow" class="disabled" title="Ripristina Nebbia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-refresh"/></svg>
+    </button>
+
+    <button id="reset-view" class="disabled" title="Centra Vista">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-target"/></svg>
+    </button>
+
+    <div class="divider"></div>
+
+    <button id="undo-fow" class="disabled" title="Annulla (Ctrl+Z)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-undo"/></svg>
+    </button>
+
+    <button id="redo-fow" class="disabled" title="Ripeti (Ctrl+Y)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-redo"/></svg>
+    </button>
+
+    <div class="divider"></div>
+
+    <button id="add-player" class="disabled" title="Aggiungi Segnalino Giocatore">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-user"/></svg>
+    </button>
+
+    <button id="add-monster" class="disabled" title="Aggiungi Segnalino Mostro">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-monster"/></svg>
+    </button>
+
+    <button id="add-item" class="disabled" title="Aggiungi Segnalino Oggetto (tesori, portali, elementi speciali)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-item"/></svg>
+    </button>
+
+    <div class="divider"></div>
+
+    <button id="mode-toggle" class="active" title="Modalità: Rivela mappa (tocca per passare a Ricopri)">
+        <svg class="ic-reveal" viewBox="0 0 24 24" fill="currentColor" stroke="none"><use href="#ic-flame"/></svg>
+        <svg class="ic-cover" viewBox="0 0 24 24" fill="currentColor" stroke="none"><use href="#ic-cloud"/></svg>
+    </button>
+
+    <button id="line-toggle" title="Linea retta: trascina tra due punti per rivelare/ricoprire un segmento dritto">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-line"/></svg>
+    </button>
+
+    <div class="brush-group">
+        <div class="row">
+            <label for="brush-size">Cancellino</label>
+            <span id="brush-size-val">50px</span>
+        </div>
+        <input type="range" id="brush-size" min="10" max="200" value="50">
+    </div>
+
+    <div class="divider"></div>
+
+    <button id="save-fow" class="disabled" title="Esporta Nebbia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-download"/></svg>
+    </button>
+
+    <label class="btn disabled" for="load-fow-file" title="Importa Nebbia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-upload"/></svg>
+    </label>
+    <input type="file" id="load-fow-file" accept="image/png">
+
+    <div class="divider"></div>
+
+    <button id="info-toggle" title="Aiuto">?</button>
+</div>
+
+<div id="info-panel">
+    <h2>Comandi</h2>
+    <ul>
+        <li><b>Disegna:</b> trascina un dito, o il tasto sinistro del mouse, per rivelare (o ricoprire, secondo la modalità attiva).</li>
+        <li><b>Cambia modalità:</b> il bottone fiamma/nuvola alterna Rivela ↔ Ricopri. Da mouse, tieni premuto Shift per invertirla al volo.</li>
+        <li><b>Linea retta:</b> attiva l'icona a riga per tracciare segmenti dritti sulla nebbia — tocca un punto, trascina fino al secondo, rilascia per rivelare/ricoprire tutto il segmento in linea retta. Tocca di nuovo l'icona per tornare al disegno a mano libera.</li>
+        <li><b>Sposta la vista:</b> trascina con due dita, oppure click destro (o Spazio+click) col mouse.</li>
+        <li><b>Zoom:</b> pizzica con due dita, oppure rotella del mouse.</li>
+        <li><b>Segnalini:</b> aggiungi giocatori/mostri/oggetti con le icone omino/mostro/gemma. I segnalini oggetto (a rombo, per tesori, portali o altri elementi comparsi durante la partita) si distinguono da quelli tondi di PG e PNG. Trascina per spostarli, tocco singolo per rinominarli, doppio tocco per rimuoverli.</li>
+        <li><b>Annulla/Ripeti:</b> le icone freccia (o Ctrl+Z / Ctrl+Y col mouse) annullano o ripetono l'ultima modifica alla nebbia — tratto disegnato, reset o importazione.</li>
+        <li><b>Nebbia:</b> viene salvata automaticamente in questo dispositivo per ogni mappa. Esportala per portarla su un altro dispositivo o tenerne una copia di sicurezza.</li>
+        <li><b>Livelli:</b> carica più mappe (es. i piani di un dungeon) con l'icona a strati: restano in elenco per passare dall'una all'altra senza ricaricarle, ciascuna con la propria nebbia.</li>
+    </ul>
+</div>
+
+<div id="levels-panel">
+    <h2>Livelli caricati</h2>
+    <ul id="levels-list"></ul>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+const canvas = document.getElementById('viewport');
+const ctx = canvas.getContext('2d');
+const mapLoader = document.getElementById('map-loader');
+const resetButton = document.getElementById('reset-fow');
+const resetViewButton = document.getElementById('reset-view');
+const undoButton = document.getElementById('undo-fow');
+const redoButton = document.getElementById('redo-fow');
+const brushSizeInput = document.getElementById('brush-size');
+const brushSizeVal = document.getElementById('brush-size-val');
+const saveButton = document.getElementById('save-fow');
+const loadFileInput = document.getElementById('load-fow-file');
+const loadFileLabel = document.querySelector('label[for="load-fow-file"]');
+const modeToggle = document.getElementById('mode-toggle');
+const lineToggle = document.getElementById('line-toggle');
+const infoToggle = document.getElementById('info-toggle');
+const infoPanel = document.getElementById('info-panel');
+const levelsToggle = document.getElementById('levels-toggle');
+const levelsPanel = document.getElementById('levels-panel');
+const levelsList = document.getElementById('levels-list');
+const emptyState = document.getElementById('empty-state');
+const brand = document.getElementById('brand');
+const dock = document.getElementById('dock');
+const brushCursorEl = document.getElementById('brush-cursor');
+const tokensLayer = document.getElementById('tokens-layer');
+const addPlayerButton = document.getElementById('add-player');
+const addMonsterButton = document.getElementById('add-monster');
+const addItemButton = document.getElementById('add-item');
+
+let fogCanvas = document.createElement('canvas');
+let fogCtx = fogCanvas.getContext('2d');
+
+let img = new Image();
+let imgLoaded = false;
+let hatchPattern = createHatchPattern(); // pattern indipendente da canvas/mappa: creato una sola volta, riusabile su qualunque contesto
+let currentMapKey = null;
+let currentTokensKey = null;
+let tokens = []; // { id, type: 'player'|'monster', x, y (coordinate mappa), label, el } -- riferimento condiviso col livello attivo
+let tokenSeq = 0;
+const tokenCounter = { player: 0, monster: 0, item: 0 };
+const TOKEN_LABEL_PREFIX = { player: 'G', monster: 'M', item: 'O' };
+
+// --- LIVELLI (piu' mappe caricate nella sessione, ognuna con la propria nebbia/segnalini/cronologia) ---
+const levels = []; // { key, tokensKey, name, img, fogCanvas, fogCtx, tokens, undoStack, redoStack }
+
+let cssW = 0, cssH = 0;
+let scale = 1, panX = 0, panY = 0;
+let isSpacePressed = false;
+let coverMode = false;
+let brushSize = 50;
+let lineMode = false; // false = tratto libero (default), true = segmento dritto tra due punti
+let lineStart = null; // { x, y } in coordinate mappa: punto iniziale del segmento in corso
+let lineCover = false; // reveal/cover decisi al pointerdown del segmento, fissi per tutto il trascinamento
+
+const pointers = new Map();
+let mode = null; // null | 'draw' | 'pan' | 'pinch'
+let startPanX = 0, startPanY = 0;
+let pinchDist = 0, pinchMidX = 0, pinchMidY = 0;
+let idleTimer = null;
+
+function setLoadedUI(loaded){
+    [resetButton, resetViewButton, saveButton, loadFileLabel, addPlayerButton, addMonsterButton, addItemButton].forEach(el => el.classList.toggle('disabled', !loaded));
+    emptyState.classList.toggle('hidden', loaded);
+    updateUndoRedoUI();
+}
+
+// --- ANNULLA/RIPETI (cronologia della nebbia, per livello, in memoria) ---
+const MAX_HISTORY = 20;
+let undoStack = [];
+let redoStack = [];
+
+function updateUndoRedoUI(){
+    undoButton.classList.toggle('disabled', !imgLoaded || undoStack.length === 0);
+    redoButton.classList.toggle('disabled', !imgLoaded || redoStack.length === 0);
+}
+
+function pushUndoSnapshot(){
+    if (!imgLoaded) return;
+    undoStack.push(fogCanvas.toDataURL('image/png'));
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    redoStack.length = 0;
+    updateUndoRedoUI();
+}
+
+function restoreFogSnapshot(dataURL, onDone){
+    const im = new Image();
+    im.onload = () => {
+        fogCtx.globalCompositeOperation = 'source-over';
+        fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
+        fogCtx.drawImage(im, 0, 0);
+        render();
+        autosaveFog();
+        onDone();
+    };
+    im.src = dataURL;
+}
+
+function undo(){
+    if (!imgLoaded || undoStack.length === 0) return;
+    const current = fogCanvas.toDataURL('image/png');
+    const prev = undoStack.pop();
+    restoreFogSnapshot(prev, () => {
+        redoStack.push(current);
+        updateUndoRedoUI();
+    });
+}
+
+function redo(){
+    if (!imgLoaded || redoStack.length === 0) return;
+    const current = fogCanvas.toDataURL('image/png');
+    const next = redoStack.pop();
+    restoreFogSnapshot(next, () => {
+        undoStack.push(current);
+        updateUndoRedoUI();
+    });
+}
+
+function wake(){
+    dock.classList.remove('dimmed');
+    brand.classList.remove('dimmed');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+        if (mode === null && !infoPanel.classList.contains('open')){
+            dock.classList.add('dimmed');
+            brand.classList.add('dimmed');
+        }
+    }, 3000);
+}
+
+function resizeViewport(){
+    const dpr = window.devicePixelRatio || 1;
+    cssW = window.innerWidth;
+    cssH = window.innerHeight;
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+}
+window.addEventListener('resize', resizeViewport);
+
+// --- CARICAMENTO IMMAGINE ---
+mapLoader.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+        const newImg = new Image();
+        newImg.onload = () => {
+            const key = mapKeyFor('autosave', file.name, newImg.width, newImg.height);
+            const existing = levels.find(l => l.key === key);
+            if (existing){
+                // stesso file (nome+dimensioni) gia' in elenco: passa a quello invece di duplicarlo
+                switchToLevel(existing);
+                return;
+            }
+
+            const newFogCanvas = document.createElement('canvas');
+            newFogCanvas.width = newImg.width;
+            newFogCanvas.height = newImg.height;
+            const newFogCtx = newFogCanvas.getContext('2d');
+            newFogCtx.fillStyle = hatchPattern;
+            newFogCtx.fillRect(0, 0, newFogCanvas.width, newFogCanvas.height);
+
+            const level = {
+                key,
+                tokensKey: mapKeyFor('tokens', file.name, newImg.width, newImg.height),
+                name: file.name,
+                img: newImg,
+                fogCanvas: newFogCanvas,
+                fogCtx: newFogCtx,
+                tokens: [],
+                undoStack: [],
+                redoStack: []
+            };
+            levels.push(level);
+            switchToLevel(level);
+
+            // solo per un livello nuovo: recupera un eventuale salvataggio di una sessione precedente
+            restoreAutosavedFog(level.key);
+            restoreTokens(level.tokensKey);
+        };
+        newImg.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+    mapLoader.value = '';
+});
+emptyState.addEventListener('click', () => mapLoader.click());
+
+// --- LIVELLI: attiva un livello gia' in elenco (nessun accesso allo storage: e' gia' tutto in memoria) ---
+function switchToLevel(level){
+    clearTokensDOM();
+
+    img = level.img;
+    imgLoaded = true;
+    fogCanvas = level.fogCanvas;
+    fogCtx = level.fogCtx;
+    currentMapKey = level.key;
+    currentTokensKey = level.tokensKey;
+    tokens = level.tokens;
+    undoStack = level.undoStack;
+    redoStack = level.redoStack;
+
+    mode = null;
+    pointers.clear();
+
+    resetView();
+    setLoadedUI(true);
+    wake();
+
+    tokens.forEach(createTokenEl);
+    recomputeTokenCounters();
+    syncTokens();
+    updateLevelsUI();
+}
+
+function removeLevel(level){
+    const idx = levels.indexOf(level);
+    if (idx === -1) return;
+    levels.splice(idx, 1);
+    if (level.key === currentMapKey){
+        if (levels.length > 0){
+            switchToLevel(levels[Math.max(0, idx - 1)]);
+        } else {
+            imgLoaded = false;
+            img = new Image();
+            currentMapKey = null;
+            currentTokensKey = null;
+            clearTokensDOM();
+            tokens = [];
+            undoStack = [];
+            redoStack = [];
+            setLoadedUI(false);
+            render();
+        }
+    }
+    updateLevelsUI();
+}
+
+function updateLevelsUI(){
+    levelsList.innerHTML = '';
+    if (levels.length === 0){
+        const li = document.createElement('li');
+        li.className = 'empty';
+        li.textContent = 'Nessun livello caricato.';
+        levelsList.appendChild(li);
+        return;
+    }
+    levels.forEach(level => {
+        const li = document.createElement('li');
+        li.className = 'level-item' + (level.key === currentMapKey ? ' active' : '');
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'level-name';
+        nameSpan.textContent = level.name;
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'level-remove';
+        removeBtn.textContent = '×';
+        removeBtn.title = 'Rimuovi dall\'elenco (la nebbia salvata resta)';
+        removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeLevel(level);
+        });
+        li.appendChild(nameSpan);
+        li.appendChild(removeBtn);
+        li.addEventListener('click', () => {
+            if (level.key !== currentMapKey) switchToLevel(level);
+        });
+        levelsList.appendChild(li);
+    });
+}
+
+// --- AUTOSALVATAGGIO (per mappa, in localStorage) ---
+function mapKeyFor(kind, name, w, h){
+    return 'fow-' + kind + ':' + name + ':' + w + 'x' + h;
+}
+
+function autosaveFog(){
+    if (!imgLoaded || !currentMapKey) return;
+    try {
+        localStorage.setItem(currentMapKey, fogCanvas.toDataURL('image/png'));
+    } catch (err) {
+        // storage pieno o non disponibile (es. navigazione privata): si ignora,
+        // l'esportazione manuale della nebbia resta comunque disponibile
+    }
+}
+
+function restoreAutosavedFog(key){
+    let saved = null;
+    try { saved = localStorage.getItem(key); } catch (err) { saved = null; }
+    if (!saved){ autosaveFog(); return; } // nessun salvataggio: la nebbia piena appena disegnata diventa la base
+    const savedImg = new Image();
+    savedImg.onload = () => {
+        if (savedImg.width !== fogCanvas.width || savedImg.height !== fogCanvas.height) return;
+        fogCtx.globalCompositeOperation = 'source-over';
+        fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
+        fogCtx.drawImage(savedImg, 0, 0);
+        render();
+        showToast('<b>Nebbia ripristinata</b> — riprendi da dove avevi lasciato');
+    };
+    savedImg.src = saved;
+}
+
+let toastTimer = null;
+function showToast(html){
+    const el = document.getElementById('toast');
+    el.innerHTML = html;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// --- SEGNALINI (giocatori/mostri) ---
+function autosaveTokens(){
+    if (!imgLoaded || !currentTokensKey) return;
+    try {
+        const plain = tokens.map(t => ({ type: t.type, x: t.x, y: t.y, label: t.label }));
+        localStorage.setItem(currentTokensKey, JSON.stringify(plain));
+    } catch (err) {
+        // storage pieno o non disponibile: i segnalini restano solo per questa sessione
+    }
+}
+
+function recomputeTokenCounters(){
+    tokenCounter.player = 0;
+    tokenCounter.monster = 0;
+    tokens.forEach(t => {
+        const n = parseInt(t.label.slice(1), 10) || 0;
+        if (n > tokenCounter[t.type]) tokenCounter[t.type] = n;
+    });
+}
+
+function clearTokensDOM(){
+    tokens.forEach(t => t.el && t.el.remove());
+}
+
+function createTokenEl(token){
+    const el = document.createElement('div');
+    el.className = 'token ' + token.type;
+    el.textContent = token.label;
+    tokensLayer.appendChild(el);
+    token.el = el;
+
+    let dragging = false;
+    let hasMoved = false;
+    let startX = 0, startY = 0;
+    let lastCleanTapTime = 0; // timestamp dell'ultimo tocco SENZA trascinamento (per il doppio tap)
+    let pendingEditTimer = null;
+
+    el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        wake();
+        if (el.querySelector('input')) return; // gia' in modifica: lascia lavorare l'input
+        if (Date.now() - lastCleanTapTime < 320){
+            lastCleanTapTime = 0;
+            if (pendingEditTimer){ clearTimeout(pendingEditTimer); pendingEditTimer = null; }
+            removeToken(token);
+            return;
+        }
+        dragging = true;
+        hasMoved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        el.classList.add('dragging');
+        el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        if (!hasMoved && Math.hypot(e.clientX - startX, e.clientY - startY) > 6) hasMoved = true;
+        const pos = getMapCoords(e.clientX, e.clientY);
+        token.x = pos.x;
+        token.y = pos.y;
+        syncTokens();
+    });
+    function endDrag(e){
+        if (!dragging) return;
+        dragging = false;
+        el.classList.remove('dragging');
+        if (hasMoved){
+            autosaveTokens();
+        } else {
+            // tocco singolo senza trascinamento: attende l'eventuale secondo tap
+            // (doppio tap = rimuovi) prima di aprire la modifica dell'etichetta
+            lastCleanTapTime = Date.now();
+            pendingEditTimer = setTimeout(() => {
+                pendingEditTimer = null;
+                startEditingLabel(token);
+            }, 320);
+        }
+    }
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+}
+
+function startEditingLabel(token){
+    const el = token.el;
+    if (!el || !el.isConnected || el.querySelector('input')) return;
+    el.classList.add('editing');
+    el.textContent = '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 10;
+    input.value = token.label;
+    el.appendChild(input);
+    input.focus();
+    input.select();
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    function commit(){
+        const val = input.value.trim();
+        if (val) token.label = val;
+        el.classList.remove('editing');
+        el.textContent = token.label;
+        autosaveTokens();
+    }
+    input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') input.blur();
+        else if (e.key === 'Escape'){ input.value = token.label; input.blur(); }
+    });
+    input.addEventListener('blur', commit, { once: true });
+}
+
+function removeToken(token){
+    if (token.el) token.el.remove();
+    tokens = tokens.filter(t => t.id !== token.id);
+    autosaveTokens();
+}
+
+function addToken(type){
+    if (!imgLoaded) return;
+    tokenCounter[type]++;
+    const rect = canvas.getBoundingClientRect();
+    const center = getMapCoords(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const token = {
+        id: 'tok' + (tokenSeq++),
+        type,
+        x: center.x,
+        y: center.y,
+        label: TOKEN_LABEL_PREFIX[type] + tokenCounter[type]
+    };
+    tokens.push(token);
+    createTokenEl(token);
+    syncTokens();
+    autosaveTokens();
+}
+
+function syncTokens(){
+    tokens.forEach(t => {
+        if (!t.el) return;
+        t.el.style.transform = 'translate(' + (panX + t.x * scale) + 'px,' + (panY + t.y * scale) + 'px) translate(-50%,-50%)';
+    });
+}
+
+function restoreTokens(key){
+    // muta l'array 'tokens' esistente (invece di riassegnarlo) cosi' resta lo stesso
+    // riferimento condiviso da levels[].tokens quando questo e' il livello attivo
+    clearTokensDOM();
+    tokens.length = 0;
+    let raw = null;
+    try { raw = localStorage.getItem(key); } catch (err) { raw = null; }
+    if (raw){
+        try {
+            JSON.parse(raw).forEach(t => {
+                tokens.push({ id: 'tok' + (tokenSeq++), type: t.type, x: t.x, y: t.y, label: t.label });
+            });
+        } catch (err) { tokens.length = 0; }
+    }
+    tokens.forEach(createTokenEl);
+    recomputeTokenCounters();
+    syncTokens();
+}
+
+addPlayerButton.addEventListener('click', () => addToken('player'));
+addMonsterButton.addEventListener('click', () => addToken('monster'));
+addItemButton.addEventListener('click', () => addToken('item'));
+
+// --- GESTIONE NEBBIA (pattern tratteggiato) ---
+function createHatchPattern(){
+    const p = document.createElement('canvas');
+    p.width = 16; p.height = 16;
+    const pc = p.getContext('2d');
+    pc.fillStyle = 'rgb(0,0,0)';
+    pc.fillRect(0, 0, 16, 16);
+    pc.strokeStyle = 'rgba(255,255,255,0.25)';
+    pc.lineWidth = 2;
+    pc.beginPath();
+    pc.moveTo(0, 16); pc.lineTo(16, 0);
+    pc.moveTo(-4, 4); pc.lineTo(4, -4);
+    pc.moveTo(12, 20); pc.lineTo(20, 12);
+    pc.stroke();
+    return fogCtx.createPattern(p, 'repeat');
+}
+
+function initFog(){
+    if (!imgLoaded) return;
+    fogCtx.globalCompositeOperation = 'source-over';
+    fogCtx.fillStyle = hatchPattern;
+    fogCtx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
+    render();
+    autosaveFog();
+}
+
+function resetView(){
+    if (!imgLoaded) return;
+    const scaleX = cssW / img.width;
+    const scaleY = cssH / img.height;
+    scale = Math.min(scaleX, scaleY) * 0.9;
+    panX = (cssW - img.width * scale) / 2;
+    panY = (cssH - img.height * scale) / 2;
+    render();
+}
+
+// --- RENDERING ---
+function render(){
+    ctx.clearRect(0, 0, cssW, cssH);
+    if (!imgLoaded) return;
+    ctx.save();
+    ctx.translate(panX, panY);
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(fogCanvas, 0, 0);
+    ctx.restore();
+    syncTokens();
+}
+
+// --- SCHERMO -> COORDINATE MAPPA ---
+function getMapCoords(clientX, clientY){
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: (clientX - rect.left - panX) / scale,
+        y: (clientY - rect.top - panY) / scale
+    };
+}
+
+function updateFogAt(clientX, clientY, cover){
+    const pos = getMapCoords(clientX, clientY);
+    if (cover){
+        fogCtx.globalCompositeOperation = 'source-over';
+        fogCtx.strokeStyle = hatchPattern;
+    } else {
+        fogCtx.globalCompositeOperation = 'destination-out';
+        fogCtx.strokeStyle = 'rgba(0,0,0,1)';
+    }
+    fogCtx.lineWidth = brushSize / scale;
+    fogCtx.lineCap = 'round';
+    fogCtx.lineJoin = 'round';
+    fogCtx.lineTo(pos.x, pos.y);
+    fogCtx.stroke();
+    fogCtx.beginPath();
+    fogCtx.moveTo(pos.x, pos.y);
+    render();
+}
+
+function startLine(clientX, clientY, cover){
+    mode = 'line';
+    lineCover = cover;
+    lineStart = getMapCoords(clientX, clientY);
+    pushUndoSnapshot();
+    drawLinePreview(lineStart, lineStart);
+}
+
+// disegna solo un'anteprima a schermo (tratteggio + fascia larga quanto il cancellino):
+// la nebbia vera e propria viene toccata solo da applyLineStroke, al rilascio
+function drawLinePreview(startMap, endMap){
+    render();
+    const sx = panX + startMap.x * scale, sy = panY + startMap.y * scale;
+    const ex = panX + endMap.x * scale, ey = panY + endMap.y * scale;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,140,66,0.3)';
+    ctx.lineWidth = Math.max(1, brushSize * scale);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,180,110,0.9)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,180,110,0.95)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
+
+function applyLineStroke(startMap, endMap, cover){
+    if (cover){
+        fogCtx.globalCompositeOperation = 'source-over';
+        fogCtx.strokeStyle = hatchPattern;
+    } else {
+        fogCtx.globalCompositeOperation = 'destination-out';
+        fogCtx.strokeStyle = 'rgba(0,0,0,1)';
+    }
+    fogCtx.lineWidth = brushSize / scale;
+    fogCtx.lineCap = 'round';
+    fogCtx.lineJoin = 'round';
+    fogCtx.beginPath();
+    fogCtx.moveTo(startMap.x, startMap.y);
+    fogCtx.lineTo(endMap.x, endMap.y);
+    fogCtx.stroke();
+    fogCtx.beginPath();
+    render();
+}
+
+function positionBrushCursor(x, y){
+    brushCursorEl.style.left = x + 'px';
+    brushCursorEl.style.top = y + 'px';
+    brushCursorEl.style.width = brushSize + 'px';
+    brushCursorEl.style.height = brushSize + 'px';
+}
+
+function dist(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
+
+// --- EVENTI PUNTATORE (mouse, penna, tocco unificati) ---
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'mouse') brushCursorEl.classList.add('visible');
+});
+canvas.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse') brushCursorEl.classList.remove('visible');
+});
+
+canvas.addEventListener('pointerdown', (e) => {
+    if (!imgLoaded) return;
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    wake();
+
+    if (pointers.size === 1){
+        if (e.pointerType === 'mouse'){
+            if (e.button === 2 || isSpacePressed){
+                mode = 'pan';
+                startPanX = e.clientX - panX;
+                startPanY = e.clientY - panY;
+                canvas.style.cursor = 'grabbing';
+                brushCursorEl.classList.remove('visible');
+            } else if (e.button === 0){
+                brushCursorEl.classList.add('drawing');
+                const cover = coverMode !== e.shiftKey;
+                if (lineMode){
+                    startLine(e.clientX, e.clientY, cover);
+                } else {
+                    mode = 'draw';
+                    pushUndoSnapshot();
+                    updateFogAt(e.clientX, e.clientY, cover);
+                }
+            }
+        } else {
+            brushCursorEl.classList.add('visible', 'drawing');
+            if (lineMode){
+                startLine(e.clientX, e.clientY, coverMode);
+            } else {
+                mode = 'draw';
+                pushUndoSnapshot();
+                updateFogAt(e.clientX, e.clientY, coverMode);
+            }
+        }
+    } else if (pointers.size === 2){
+        if (mode === 'line'){
+            // secondo dito durante un trascinamento della linea: annulla il segmento
+            // (mai applicato alla nebbia) e rimuove lo snapshot annulla fantasma
+            undoStack.pop();
+            updateUndoRedoUI();
+            lineStart = null;
+            render();
+        }
+        mode = 'pinch';
+        brushCursorEl.classList.remove('visible', 'drawing');
+        const pts = [...pointers.values()];
+        pinchDist = dist(pts[0], pts[1]);
+        pinchMidX = (pts[0].x + pts[1].x) / 2;
+        pinchMidY = (pts[0].y + pts[1].y) / 2;
+    }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    wake();
+
+    if (mode === 'pan'){
+        panX = e.clientX - startPanX;
+        panY = e.clientY - startPanY;
+        render();
+    } else if (mode === 'draw'){
+        const cover = e.pointerType === 'mouse' ? (coverMode !== e.shiftKey) : coverMode;
+        updateFogAt(e.clientX, e.clientY, cover);
+    } else if (mode === 'line'){
+        drawLinePreview(lineStart, getMapCoords(e.clientX, e.clientY));
+    } else if (mode === 'pinch' && pointers.size >= 2){
+        const pts = [...pointers.values()].slice(0, 2);
+        const d = dist(pts[0], pts[1]);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        if (pinchDist > 0){
+            const mapPos = getMapCoords(pinchMidX, pinchMidY);
+            let newScale = Math.max(0.1, Math.min(scale * (d / pinchDist), 10));
+            panX = midX - mapPos.x * newScale;
+            panY = midY - mapPos.y * newScale;
+            scale = newScale;
+            render();
+        }
+        pinchDist = d; pinchMidX = midX; pinchMidY = midY;
+    }
+
+    if (e.pointerType === 'mouse') positionBrushCursor(e.clientX, e.clientY);
+});
+
+function endPointer(e){
+    const wasDrawing = mode === 'draw';
+    const wasLine = mode === 'line';
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0){
+        if (wasLine){
+            applyLineStroke(lineStart, getMapCoords(e.clientX, e.clientY), lineCover);
+            lineStart = null;
+        }
+        fogCtx.beginPath(); // interrompe il tratto corrente, evita segni fantasma tra un gesto e l'altro
+        mode = null;
+        pinchDist = 0;
+        brushCursorEl.classList.remove('drawing');
+        if (e.pointerType === 'mouse'){
+            canvas.style.cursor = 'none';
+            brushCursorEl.classList.add('visible');
+        }
+        if (wasDrawing || wasLine) autosaveFog();
+    } else if (pointers.size === 1){
+        mode = null;
+        pinchDist = 0;
+    }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+canvas.addEventListener('wheel', (e) => {
+    if (!imgLoaded) return;
+    e.preventDefault();
+    wake();
+    const zoomFactor = 1.1;
+    const mousePos = getMapCoords(e.clientX, e.clientY);
+    let newScale = e.deltaY < 0 ? scale * zoomFactor : scale / zoomFactor;
+    newScale = Math.max(0.1, Math.min(newScale, 10));
+    panX = e.clientX - mousePos.x * newScale;
+    panY = e.clientY - mousePos.y * newScale;
+    scale = newScale;
+    render();
+}, { passive: false });
+
+window.addEventListener('keydown', (e) => { if (e.code === 'Space') isSpacePressed = true; });
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') isSpacePressed = false; });
+
+// --- CONTROLLI DOCK ---
+brushSizeInput.addEventListener('input', (e) => {
+    brushSize = Number(e.target.value);
+    brushSizeVal.textContent = brushSize + 'px';
+});
+
+resetButton.addEventListener('click', () => { if (imgLoaded){ pushUndoSnapshot(); initFog(); } });
+resetViewButton.addEventListener('click', () => { if (imgLoaded) resetView(); });
+undoButton.addEventListener('click', undo);
+redoButton.addEventListener('click', redo);
+
+window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey){ e.preventDefault(); undo(); }
+    else if (key === 'y' || (key === 'z' && e.shiftKey)){ e.preventDefault(); redo(); }
+});
+
+modeToggle.addEventListener('click', () => {
+    coverMode = !coverMode;
+    modeToggle.classList.toggle('cover-mode', coverMode);
+    modeToggle.title = coverMode
+        ? 'Modalità: Ricopri di nebbia (tocca per tornare a Rivela)'
+        : 'Modalità: Rivela mappa (tocca per passare a Ricopri)';
+});
+
+lineToggle.addEventListener('click', () => {
+    lineMode = !lineMode;
+    lineToggle.classList.toggle('active', lineMode);
+    lineToggle.title = lineMode
+        ? 'Linea retta attiva: trascina tra due punti (tocca per tornare a mano libera)'
+        : 'Linea retta: trascina tra due punti per rivelare/ricoprire un segmento dritto';
+});
+
+// --- ESPORTA/IMPORTA NEBBIA ---
+saveButton.addEventListener('click', () => {
+    if (!imgLoaded){ alert('Carica prima una mappa!'); return; }
+    const dataURL = fogCanvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    link.download = 'stato-nebbia-gdr.png';
+    link.href = dataURL;
+    link.click();
+});
+
+loadFileInput.addEventListener('change', (e) => {
+    if (!imgLoaded){
+        alert('Carica prima la mappa originale del dungeon!');
+        loadFileInput.value = '';
+        return;
+    }
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+        const savedFogImg = new Image();
+        savedFogImg.onload = () => {
+            if (savedFogImg.width !== fogCanvas.width || savedFogImg.height !== fogCanvas.height){
+                alert('Attenzione: Il file di nebbia caricato ha dimensioni diverse da questa mappa!');
+                return;
+            }
+            pushUndoSnapshot();
+            fogCtx.globalCompositeOperation = 'source-over';
+            fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
+            fogCtx.drawImage(savedFogImg, 0, 0);
+            render();
+            autosaveFog();
+            loadFileInput.value = '';
+        };
+        savedFogImg.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+});
+
+// --- PANNELLO AIUTO ---
+infoToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    infoPanel.classList.toggle('open');
+    levelsPanel.classList.remove('open');
+    wake();
+});
+document.addEventListener('pointerdown', (e) => {
+    if (infoPanel.classList.contains('open') && !infoPanel.contains(e.target) && e.target !== infoToggle){
+        infoPanel.classList.remove('open');
+    }
+});
+
+// --- PANNELLO LIVELLI ---
+levelsToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    levelsPanel.classList.toggle('open');
+    infoPanel.classList.remove('open');
+    wake();
+});
+document.addEventListener('pointerdown', (e) => {
+    if (levelsPanel.classList.contains('open') && !levelsPanel.contains(e.target) && e.target !== levelsToggle){
+        levelsPanel.classList.remove('open');
+    }
+});
+
+document.addEventListener('pointerdown', wake);
+document.addEventListener('wheel', wake, { passive: true });
+
+setLoadedUI(false);
+updateLevelsUI();
+resizeViewport();
+wake();
+
+})();
+</script>
+</body>
+</html>
