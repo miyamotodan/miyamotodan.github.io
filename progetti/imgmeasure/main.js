@@ -58,6 +58,21 @@ let dpr = window.devicePixelRatio || 1;
 // Rotazione immagine
 let imageRotation = 0; // gradi 0-360
 
+// Studio dei valori (vista filtrata dell'immagine, solo visiva)
+let valueView = 'original'; // 'original' | 'gray' | 'levels'
+let valueLastView = 'gray'; // ultima vista di studio scelta (per il toggle in barra)
+let valueLevels = 4; // 2-7
+let valueThreshold = 0.5; // soglia del notan (solo con 2 livelli)
+let valueBlurPct = 0; // sfocatura in % della diagonale (0-5)
+let valueAutoContrast = false;
+let valueCanvas = null; // canvas nascosto con il risultato in cache
+let valueLevelIndex = null; // indice di livello per pixel (solo vista 'levels')
+let valueScale = 1; // larghezza di valueCanvas / larghezza dell'immagine
+let valueDirty = true; // la cache va ricalcolata
+let valueRebuildTimer = null;
+let valueMarker = null; // {x, y} in coordinate immagine: punto letto in modalità Valore (non salvato)
+let valuePixelCtx = null; // contesto di un canvas 1x1 per leggere un pixel dell'originale
+
 // Grid
 let gridEnabled = false;
 let gridType = 'thirds';
@@ -187,6 +202,8 @@ function loadImage(event) {
     img.src = URL.createObjectURL(file);
 
     img.onload = function() {
+        invalidateValueCanvas();
+        clearValueMarker();
         resizeCanvas();
         points = [];
         selectedSegment = null;
@@ -269,6 +286,127 @@ function resizeCanvas() {
     }
 }
 
+// === STUDIO DEI VALORI ===
+function invalidateValueCanvas() {
+    valueDirty = true;
+}
+
+// Ricostruisce (solo se serve) il canvas filtrato. Restituisce true se è pronto da disegnare.
+function ensureValueCanvas() {
+    if (valueView === 'original' || !img.complete || !img.width || !img.height) return false;
+    if (!valueDirty && valueCanvas) return true;
+
+    const size = ValueStudy.fitSize(img.width, img.height);
+    const work = document.createElement('canvas');
+    work.width = size.width;
+    work.height = size.height;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    wctx.drawImage(img, 0, 0, size.width, size.height);
+    const source = wctx.getImageData(0, 0, size.width, size.height);
+
+    const result = ValueStudy.processValueImage(source.data, size.width, size.height, {
+        mode: valueView,
+        levels: valueLevels,
+        threshold: valueThreshold,
+        blurPercent: valueBlurPct,
+        autoContrast: valueAutoContrast
+    });
+    wctx.putImageData(new ImageData(result.rgba, size.width, size.height), 0, 0);
+
+    valueCanvas = work;
+    valueLevelIndex = result.levelIndex;
+    valueScale = size.width / img.width;
+    valueDirty = false;
+    return true;
+}
+
+// Ricalcolo con debounce (100 ms) per i cursori
+function scheduleValueRebuild() {
+    invalidateValueCanvas();
+    clearTimeout(valueRebuildTimer);
+    valueRebuildTimer = setTimeout(drawCanvas, 100);
+}
+
+// === LETTURA DEL VALORE (modalità 'value') ===
+// Legge un solo pixel dell'originale con un canvas 1x1: evita un canvas grande quanto la foto
+// (iOS Safari limita i canvas a ~16 MP e oltre il limite restituirebbe pixel trasparenti)
+function readOriginalPixel(px, py) {
+    if (!valuePixelCtx) {
+        const c = document.createElement('canvas');
+        c.width = 1;
+        c.height = 1;
+        valuePixelCtx = c.getContext('2d', { willReadFrequently: true });
+        valuePixelCtx.imageSmoothingEnabled = false;
+    }
+    valuePixelCtx.clearRect(0, 0, 1, 1);
+    valuePixelCtx.drawImage(img, px, py, 1, 1, 0, 0, 1, 1);
+    return valuePixelCtx.getImageData(0, 0, 1, 1).data;
+}
+
+function clearValueMarker() {
+    valueMarker = null;
+    const el = document.getElementById('value-reading');
+    if (el) el.textContent = '';
+}
+
+// x, y in coordinate immagine. Restituisce true se il punto è dentro l'immagine.
+function readValueAt(x, y) {
+    if (!img.complete || !img.width || x < 0 || y < 0 || x >= img.width || y >= img.height) {
+        clearValueMarker();
+        return false;
+    }
+    const data = readOriginalPixel(Math.floor(x), Math.floor(y));
+    const value = ValueStudy.valueAt(data, 1, 1, 0, 0);
+    let text = `Valore: ${Math.round(value * 100)}%`;
+
+    // Il livello è quello del pixel mostrato nella vista Livelli (sfocatura e auto-contrasto inclusi)
+    if (valueView === 'levels' && ensureValueCanvas() && valueLevelIndex) {
+        const lx = Math.min(valueCanvas.width - 1, Math.floor(x * valueScale));
+        const ly = Math.min(valueCanvas.height - 1, Math.floor(y * valueScale));
+        text += ` · livello ${valueLevelIndex[ly * valueCanvas.width + lx] + 1}/${valueLevels}`;
+    }
+
+    valueMarker = { x, y };
+    const el = document.getElementById('value-reading');
+    if (el) el.textContent = text;
+    return true;
+}
+
+function drawValueMarker() {
+    if (!valueMarker) return;
+    const cx = valueMarker.x * scaleFactor + imgX;
+    const cy = valueMarker.y * scaleFactor + imgY;
+    const r = 7 / zoomFactor;
+    ctx.save();
+    ctx.lineWidth = 3 / zoomFactor;
+    ctx.strokeStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.5 / zoomFactor;
+    ctx.strokeStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+}
+
+// La soglia ha senso solo con 2 livelli (notan) nella vista Livelli
+function syncValueThresholdVisibility() {
+    document.getElementById('value-threshold-wrap')?.classList.toggle('d-none', !(valueView === 'levels' && valueLevels === 2));
+}
+
+function setValueView(view) {
+    valueView = view;
+    if (view !== 'original') valueLastView = view;
+    const radio = document.getElementById('value-view-' + view);
+    if (radio) radio.checked = true;
+    document.getElementById('toggle-values')?.classList.toggle('active', view !== 'original');
+    syncValueThresholdVisibility();
+    invalidateValueCanvas();
+    drawCanvas();
+}
+
 function drawCanvas() {
     if (!img.complete) return;
 
@@ -287,7 +425,9 @@ function drawCanvas() {
 
     // Disegna l'immagine (ruota con il contesto)
     if (img.width && img.height) {
-        ctx.drawImage(img, imgX, imgY, img.width * scaleFactor, img.height * scaleFactor);
+        // Vista valori: stesso rettangolo dell'originale, così segmenti e griglia restano allineati
+        const source = ensureValueCanvas() ? valueCanvas : img;
+        ctx.drawImage(source, imgX, imgY, img.width * scaleFactor, img.height * scaleFactor);
     }
 
     // Griglia: sopra l'immagine, sotto i segmenti, fissa (senza rotazione)
@@ -328,6 +468,9 @@ function drawCanvas() {
             drawSnapIndicator(snapPreviewPoint);
         }
     }
+
+    // Marcatore della modalità Valore (dentro il contesto ruotato, sopra i segmenti)
+    drawValueMarker();
 
     ctx.restore();
     updateZoomLevel();
@@ -845,6 +988,13 @@ function handlePointCreation(clientX, clientY) {
     const coords = getCanvasCoordinates(clientX, clientY);
     showTouchFeedback(clientX, clientY);
 
+    // MODALITÀ VALORE: legge la luminosità del punto, non crea segmenti
+    if (drawingMode === 'value') {
+        readValueAt(coords.x, coords.y);
+        drawCanvas();
+        return true;
+    }
+
     // MODALITÀ SELECT: solo selezione, nessun disegno
     if (drawingMode === 'select') {
         addDebugLog('SELECT_MODE', 'tentativo selezione segmento');
@@ -1026,6 +1176,12 @@ function handleMouseMove(event) {
             canvas.style.cursor = 'grab';
         } else {
             canvas.style.cursor = 'crosshair';
+        }
+    } else if (drawingMode === 'value') {
+        // Modalità Valore: nessun snap agli endpoint
+        if (snapPreviewPoint) {
+            snapPreviewPoint = null;
+            scheduleRedraw();
         }
     } else {
         // Anche senza disegno in corso, mostra snap indicator
@@ -2382,10 +2538,29 @@ document.addEventListener("DOMContentLoaded", function() {
     const modeContinuousBtn = document.getElementById('mode-continuous');
     const modeRectangleBtn = document.getElementById('mode-rectangle');
     const modeCircleBtn = document.getElementById('mode-circle');
+    const modeValueBtn = document.getElementById('mode-value');
+
+    if (modeValueBtn) {
+        modeValueBtn.addEventListener('click', () => {
+            drawingMode = 'value';
+            [modeSelectBtn, modeSegmentBtn, modeContinuousBtn, modeRectangleBtn, modeCircleBtn].forEach(b => b?.classList.remove('active'));
+            modeValueBtn.classList.add('active');
+            points = [];
+            previewPoint = null;
+            snapPreviewPoint = null;
+            isDraggingPoint = false;
+            draggedSegment = null;
+            draggedPointType = null;
+            drawCanvas();
+            showToast('Modalità Valore attivata - tocca un punto per leggere il valore', 'info');
+        });
+    }
 
     if (modeSelectBtn) {
         modeSelectBtn.addEventListener('click', () => {
             drawingMode = 'select';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn.classList.add('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2406,6 +2581,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeSegmentBtn) {
         modeSegmentBtn.addEventListener('click', () => {
             drawingMode = 'segment';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn.classList.add('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2426,6 +2603,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeContinuousBtn) {
         modeContinuousBtn.addEventListener('click', () => {
             drawingMode = 'continuous';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn.classList.add('active');
@@ -2446,6 +2625,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeRectangleBtn) {
         modeRectangleBtn.addEventListener('click', () => {
             drawingMode = 'rectangle';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2466,6 +2647,8 @@ document.addEventListener("DOMContentLoaded", function() {
     if (modeCircleBtn) {
         modeCircleBtn.addEventListener('click', () => {
             drawingMode = 'circle';
+            clearValueMarker();
+            modeValueBtn?.classList.remove('active');
             modeSelectBtn?.classList.remove('active');
             modeSegmentBtn?.classList.remove('active');
             modeContinuousBtn?.classList.remove('active');
@@ -2609,6 +2792,7 @@ document.addEventListener("DOMContentLoaded", function() {
     // Listener per tasto ESC - annulla disegno corrente
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' || event.key === 'Esc') {
+            if (drawingMode === 'value' && valueMarker) { clearValueMarker(); drawCanvas(); }
             cancelCurrentDrawing();
         } else if ((event.ctrlKey || event.metaKey) && event.key === 'z' && !event.shiftKey) {
             event.preventDefault();
@@ -2775,6 +2959,34 @@ document.addEventListener("DOMContentLoaded", function() {
             applyRotation(isNaN(v) ? 0 : v);
         });
     }
+
+    // Studio dei valori: controlli
+    ['original', 'gray', 'levels'].forEach(view => {
+        document.getElementById('value-view-' + view)?.addEventListener('change', () => setValueView(view));
+    });
+    document.getElementById('toggle-values')?.addEventListener('click', () => {
+        setValueView(valueView === 'original' ? valueLastView : 'original');
+    });
+    document.getElementById('value-levels')?.addEventListener('input', e => {
+        valueLevels = parseInt(e.target.value);
+        document.getElementById('value-levels-label').textContent = valueLevels;
+        syncValueThresholdVisibility();
+        scheduleValueRebuild();
+    });
+    document.getElementById('value-threshold')?.addEventListener('input', e => {
+        valueThreshold = parseInt(e.target.value) / 100;
+        document.getElementById('value-threshold-label').textContent = e.target.value + '%';
+        scheduleValueRebuild();
+    });
+    document.getElementById('value-blur')?.addEventListener('input', e => {
+        valueBlurPct = parseFloat(e.target.value);
+        document.getElementById('value-blur-label').textContent = valueBlurPct.toFixed(1) + '%';
+        scheduleValueRebuild();
+    });
+    document.getElementById('value-autocontrast')?.addEventListener('change', e => {
+        valueAutoContrast = e.target.checked;
+        scheduleValueRebuild();
+    });
 
     const rotationResetBtn = document.getElementById('rotation-reset');
     if (rotationResetBtn) {

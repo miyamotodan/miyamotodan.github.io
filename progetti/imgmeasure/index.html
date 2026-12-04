@@ -55,6 +55,9 @@
                         <button class="btn btn-outline-light" id="mode-circle" title="Modalità Cerchio">
                             <i class="fas fa-circle"></i>
                         </button>
+                        <button class="btn btn-outline-light" id="mode-value" title="Modalità Valore (legge la luminosità di un punto)">
+                            <i class="fas fa-eye-dropper"></i>
+                        </button>
                     </div>
                 </div>
 
@@ -75,6 +78,9 @@
                         </button>
                         <button class="btn btn-outline-light active" id="toggle-preview" title="Mostra/Nascondi Anteprima">
                             <i class="fas fa-eye"></i>
+                        </button>
+                        <button class="btn btn-outline-light" id="toggle-values" title="Vista valori (grigi / livelli)">
+                            <i class="fas fa-adjust"></i>
                         </button>
                     </div>
                 </div>
@@ -270,6 +276,43 @@
                 </div>
             </div>
 
+            <!-- Studio dei valori -->
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h6 class="card-title mb-0">
+                        <i class="fas fa-adjust"></i> Studio dei Valori
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="btn-group btn-group-sm w-100 mb-3" role="group" aria-label="Vista valori">
+                        <input type="radio" class="btn-check" name="value-view" id="value-view-original" autocomplete="off" checked>
+                        <label class="btn btn-outline-secondary" for="value-view-original">Originale</label>
+                        <input type="radio" class="btn-check" name="value-view" id="value-view-gray" autocomplete="off">
+                        <label class="btn btn-outline-secondary" for="value-view-gray">Grigi</label>
+                        <input type="radio" class="btn-check" name="value-view" id="value-view-levels" autocomplete="off">
+                        <label class="btn btn-outline-secondary" for="value-view-levels">Livelli</label>
+                    </div>
+                    <label class="form-label small d-flex justify-content-between mb-0" for="value-levels">
+                        <span>Livelli</span><span id="value-levels-label">4</span>
+                    </label>
+                    <input type="range" id="value-levels" class="form-range mb-2" min="2" max="7" step="1" value="4">
+                    <div id="value-threshold-wrap" class="d-none">
+                        <label class="form-label small d-flex justify-content-between mb-0" for="value-threshold">
+                            <span>Soglia</span><span id="value-threshold-label">50%</span>
+                        </label>
+                        <input type="range" id="value-threshold" class="form-range mb-2" min="5" max="95" step="1" value="50">
+                    </div>
+                    <label class="form-label small d-flex justify-content-between mb-0" for="value-blur">
+                        <span>Sfocatura (strizza gli occhi)</span><span id="value-blur-label">0%</span>
+                    </label>
+                    <input type="range" id="value-blur" class="form-range mb-2" min="0" max="5" step="0.1" value="0">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="value-autocontrast" role="switch">
+                        <label class="form-check-label small" for="value-autocontrast">Auto-contrasto</label>
+                    </div>
+                </div>
+            </div>
+
             <!-- Lista segmenti -->
             <div class="card mb-3">
                 <div class="card-header d-flex justify-content-between align-items-center">
@@ -331,6 +374,7 @@
                 <span id="zoom-level">Zoom: 100%</span>
                 <span class="mx-2">|</span>
                 <span id="current-measurement">Nessuna selezione</span>
+                <span id="value-reading" class="ms-3"></span>
             </div>
             <div>
                 <span id="segments-status">0 misure</span>
@@ -489,6 +533,22 @@
                                     </table>
                                 </div>
                             </div>
+
+                            <div class="card mb-3">
+                                <div class="card-header">
+                                    <i class="fas fa-adjust me-2"></i><strong>8. Studio dei valori</strong>
+                                </div>
+                                <div class="card-body">
+                                    <p>Utile per copiare un disegno: mostra come si distribuisce la luminosità, senza i dettagli. È solo una vista: misure e segmenti non cambiano. Attivala con <i class="fas fa-adjust"></i> o dal pannello Impostazioni → <em>Studio dei Valori</em>.</p>
+                                    <ul class="mb-2">
+                                        <li><strong>Grigi</strong>: l'immagine in bianco e nero.</li>
+                                        <li><strong>Livelli</strong>: da 2 a 7 gruppi di grigio. Con 2 livelli (notan) regoli la <em>soglia</em> tra luci e ombre.</li>
+                                        <li><strong>Sfocatura</strong>: come strizzare gli occhi, per vedere solo le masse principali.</li>
+                                        <li><strong>Auto-contrasto</strong>: utile se la foto è piatta e i livelli finiscono quasi tutti nello stesso grigio.</li>
+                                    </ul>
+                                    <p class="mb-0"><i class="fas fa-eye-dropper"></i> <strong>Modalità Valore</strong>: tocca un punto per leggerne la luminosità (0% nero, 100% bianco). In vista Livelli vedi anche il livello di appartenenza. <kbd>ESC</kbd> toglie il marcatore.</p>
+                                </div>
+                            </div>
                         </section>
                     </div>
 
@@ -625,6 +685,22 @@
                                             </tr>
                                         </tbody>
                                     </table>
+                                </div>
+                            </div>
+
+                            <div class="card mb-3">
+                                <div class="card-header">
+                                    <i class="fas fa-adjust me-2"></i><strong>8. Value study</strong>
+                                </div>
+                                <div class="card-body">
+                                    <p>Handy when copying a drawing: it shows how brightness is distributed, without the details. It is a view only: measurements and segments do not change. Turn it on with <i class="fas fa-adjust"></i> or from the Settings panel → <em>Value Study</em>.</p>
+                                    <ul class="mb-2">
+                                        <li><strong>Grays</strong>: the image in black and white.</li>
+                                        <li><strong>Levels</strong>: 2 to 7 gray groups. With 2 levels (notan) you set the <em>threshold</em> between lights and darks.</li>
+                                        <li><strong>Blur</strong>: like squinting, to see only the main masses.</li>
+                                        <li><strong>Auto-contrast</strong>: useful when the photo is flat and the levels end up in almost the same gray.</li>
+                                    </ul>
+                                    <p class="mb-0"><i class="fas fa-eye-dropper"></i> <strong>Value mode</strong>: tap a point to read its brightness (0% black, 100% white). In Levels view you also see its level. <kbd>ESC</kbd> removes the marker.</p>
                                 </div>
                             </div>
                         </section>
@@ -826,6 +902,7 @@
     </div>
 
     <script src="bootstrap.bundle.min.js"></script>
+    <script src="value-study.js"></script>
     <script src="main.js"></script>
 
 </body>
